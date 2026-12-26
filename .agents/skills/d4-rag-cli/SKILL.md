@@ -37,8 +37,7 @@ tables empty (a later non-`--pdg` analyze clears stale PDG). After `analyze` or
 ## MCP client
 
 Install the published package with `python -m pip install "d4-ai-rag[mcp]"` and use
-the same interpreter in the client configuration. Remove any GitNexus /
-`user-gitnexus` MCP entry so only d4-ai-rag provides code intelligence.
+the same interpreter in the client configuration.
 
 ```json
 {

@@ -38,7 +38,6 @@ files should point here instead of duplicating these rules.
   guessed result as evidence. An equivalent CLI or source check may be used when
   available.
 - Do not treat a missing impact result as proof that a change is safe.
-- Do **not** use GitNexus (or any other parallel code-intel MCP) alongside d4-ai-rag.
 
 ## SQL and security
 
