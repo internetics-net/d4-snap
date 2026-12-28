@@ -1,5 +1,4 @@
-"""
-Module description.
+"""Module description.
 
 Module-Level Functions:
     - cleanup_shadow_repo() -> None
@@ -113,8 +112,7 @@ def get_repo_root():
 
 
 def _atomic_write_file(file_path, content):
-    """
-    Atomically write content to a file using a temporary file and os.replace.
+    """Atomically write content to a file using a temporary file and os.replace.
     Handles both text (str) and binary (bytes) content.
     """
     os.makedirs(os.path.dirname(file_path) or ".", exist_ok=True)

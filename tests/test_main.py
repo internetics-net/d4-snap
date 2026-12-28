@@ -1,5 +1,4 @@
-"""
-Tests for main.py module
+"""Tests for main.py module
 
 TestMain Class Methods:
     - test_print_help(capsys: Any) -> None

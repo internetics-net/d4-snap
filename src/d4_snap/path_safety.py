@@ -1,5 +1,4 @@
-"""
-Path resolution guards for d4-snap file reads and writes.
+"""Path resolution guards for d4-snap file reads and writes.
 
 Module-Level Functions:
     - is_safe_relative_path(rel: str) -> bool

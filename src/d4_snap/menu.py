@@ -1,5 +1,4 @@
-"""
-Module description.
+"""Module description.
 
 Module-Level Functions:
     - get_main_choice() -> str

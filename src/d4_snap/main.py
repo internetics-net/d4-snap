@@ -1,6 +1,4 @@
-"""
-
-Main entry point for d4-snap
+"""Main entry point for d4-snap
 Integrates all modules: menu, ui, snapshot_manager, git_operations, and cli
 
 Module-Level Functions:

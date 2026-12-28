@@ -2,7 +2,7 @@
 
 Local-only Git snapshot manager — save shadow checkpoints of your working tree, diff against them, and restore files or the full directory without touching main repo history.
 
-**Version:** `0.1.4` · **Python:** 3.10+
+**Version:** `0.1.7` · **Python:** 3.10+
 
 ## Links
 
@@ -48,6 +48,7 @@ Developers often want to save progress without cluttering the main branch with W
 | Auto-naming | Timestamp format `YYYYMMDD-HHMMSSMMM` |
 | AI notes | Optional short summary of changed files per snapshot |
 | Auto-cleanup | Configurable retention on every run; favorites preserved |
+| Library checkpoints | Silent `checkpoint` / exact `restore_checkpoint` / diff APIs for tools such as d4-pr |
 | Safety | Path validation, safe tar extraction, YAML safe-load |
 
 All operations are **local-only** — no remote pushes or pulls.
@@ -110,6 +111,7 @@ main.py          Entry point, argument validation, auto-cleanup hook
 cli.py           Menu orchestration
 snapshot_manager Snapshot create/restore/list/metadata
 git_operations   Shadow repo, git commands, safe tar extract
+checkpoint       Programmatic exact snapshot / restore / diff API
 path_safety      Relative-path validation and directory containment
 ui.py / menu.py  Interactive prompts and display
 tools.py         Config loading (yaml.safe_load)
@@ -157,6 +159,39 @@ WARNING: This will overwrite your current uncommitted changes with snapshot 36f3
 ✅ Restored working directory to snapshot 36f3ca7
 Deleted 2 snapshot(s)
 ```
+
+## Library checkpoint API
+
+Tools can snapshot and restore a repository without the interactive menu.
+These helpers take an explicit project root, stay silent, and reuse the same
+shadow Git repo as the CLI.
+
+```python
+from d4_snap.checkpoint import (
+    change_stats_checkpoint,
+    checkpoint,
+    diff_checkpoint,
+    pin_checkpoint,
+    restore_checkpoint,
+    unpin_checkpoint,
+)
+
+snap = checkpoint("/path/to/repo", pin=True, label="before-review")
+print(diff_checkpoint("/path/to/repo", snap["hash"]))
+restore_checkpoint("/path/to/repo", snap["hash"])
+```
+
+| Function | Behavior |
+|----------|----------|
+| `checkpoint(root, pin=False, label=None)` | Stage the work tree in the shadow repo. If nothing changed, return the existing hash with `created=False`. |
+| `restore_checkpoint(root, hash)` | **Exact restore**: delete capturable files created after the snapshot, then `git restore` snapshot contents. Does not rewrite main-repo history or delete snapshot history. |
+| `diff_checkpoint(root, hash)` | Diff the work tree against the snapshot, including new untracked files. |
+| `change_stats_checkpoint(root, hash)` | Numstat-like rows since the snapshot, including untracked files. |
+| `pin_checkpoint` / `unpin_checkpoint` | Keep or release a hash across cleanup. |
+
+CLI **Restore everything** is still an overlay extract (`git archive` + tar) and
+still deletes the restored snapshot and newer ones. Use `restore_checkpoint()`
+when a caller needs the work tree to match the snapshot exactly.
 
 ## Testing
 

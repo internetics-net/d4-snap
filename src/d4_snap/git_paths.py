@@ -1,5 +1,4 @@
-"""
-Git-aware path filtering for snapshot staging (respects .gitignore).
+"""Git-aware path filtering for snapshot staging (respects .gitignore).
 
 Module-Level Functions:
     - gitignored_rel_paths(project_root: Path, rel_paths: Iterable[str]) -> Set[str]

@@ -1,6 +1,4 @@
-"""
-
-Snapshot management module - business logic for snapshot operations
+"""Snapshot management module - business logic for snapshot operations
 
 Module-Level Functions:
     - get_snapshot_manager() -> SnapshotManager
@@ -45,8 +43,7 @@ class SnapshotManager:
         git_ops.init_shadow_repo()
 
     def create_snapshot(self, is_claude: bool = False) -> Dict[str, Any]:
-        """
-        Create a new snapshot
+        """Create a new snapshot
         Returns: dict with 'success', 'message', 'hash' keys
         """
         # Generate timestamp-based name
@@ -93,8 +90,7 @@ class SnapshotManager:
         return {"success": True, "message": "saved", "hash": commit_hash}
 
     def get_snapshots(self, group_by_branch: bool = False, show_ai: bool = True) -> List[Dict[str, Any]]:
-        """
-        Get list of snapshots
+        """Get list of snapshots
         Returns: list of snapshot dicts with hash, subject, branch, is_favorite, notes
         """
         # Note: group_by_branch parameter is kept for API compatibility
@@ -247,8 +243,7 @@ class SnapshotManager:
         return True
 
     def delete_snapshot(self, commit_hash: str) -> Dict[str, Any]:
-        """
-        Delete a snapshot (mark as deleted)
+        """Delete a snapshot (mark as deleted)
         Returns: dict with 'success' and 'message' keys
         """
         meta = git_ops.get_snapshot_metadata(commit_hash)

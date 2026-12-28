@@ -1,6 +1,4 @@
-"""
-
-User interaction module - handles all user input/output operations
+"""User interaction module - handles all user input/output operations
 
 Module-Level Functions:
     - get_ui() -> UserInterface

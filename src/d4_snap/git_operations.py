@@ -1,6 +1,4 @@
-"""
-
-Git operations module - low-level git commands and shadow repository management
+"""Git operations module - low-level git commands and shadow repository management.
 
 Module-Level Functions:
     - atomic_write_file(file_path: str, content: Any) -> None
@@ -10,20 +8,20 @@ Module-Level Functions:
     - delete_tag(tag_name: str) -> None
     - extract_file_from_snapshot(commit_hash: str, file_path: str, work_tree: str) -> bool
     - extract_snapshot_archive(commit_hash: str, work_tree: str) -> bool
-    - get_commit_files(commit_hash: str) -> List[str]
-    - get_current_branch() -> str
-    - get_repo_root() -> str
-    - get_shadow_current_branch() -> Optional[str]
-    - get_shadow_repo_path() -> Tuple[str, str]
-    - get_snapshot_metadata(commit_hash: str) -> Dict[str, Any]
-    - init_shadow_repo() -> str
+    - get_commit_files(commit_hash: str, project_root: Optional[str]) -> List[str]
+    - get_current_branch(project_root: Optional[str]) -> str
+    - get_repo_root(project_root: Optional[str]) -> str
+    - get_shadow_current_branch(project_root: Optional[str]) -> Optional[str]
+    - get_shadow_repo_path(project_root: Optional[str]) -> Tuple[str, str]
+    - get_snapshot_metadata(commit_hash: str, project_root: Optional[str]) -> Dict[str, Any]
+    - init_shadow_repo(project_root: Optional[str]) -> str
     - normalize_rel_path(rel_path: str) -> str
-    - run_cmd(cmd: List[str], check: bool, capture_output: bool, quiet: bool, binary: bool) -> subprocess.CompletedProcess
-    - run_shadow_cmd(args: List[str], capture_output: bool, check: bool, quiet: bool, binary: bool) -> subprocess.CompletedProcess
+    - run_cmd(cmd: List[str], check: bool, capture_output: bool, quiet: bool, binary: bool, cwd: Optional[str]) -> subprocess.CompletedProcess
+    - run_shadow_cmd(args: List[str], capture_output: bool, check: bool, quiet: bool, binary: bool, project_root: Optional[str]) -> subprocess.CompletedProcess
     - safe_extract_tar(tar: tarfile.TarFile, path: str) -> None
-    - set_snapshot_metadata(commit_hash: str, metadata: Dict[str, Any]) -> None
+    - set_snapshot_metadata(commit_hash: str, metadata: Dict[str, Any], project_root: Optional[str]) -> None
     - show_diff(commit_hash: str, path: Optional[str]) -> None
-    - stage_worktree_for_snapshot() -> None
+    - stage_worktree_for_snapshot(project_root: Optional[str]) -> None
 
 GitOperations Class Methods:
     - __init__(checkpoint_dir: Optional[Path]) -> None
@@ -55,12 +53,21 @@ from .path_safety import is_safe_relative_path, is_within_directory, resolve_und
 CHECKPOINT_DIR = Path.home() / ".d4" / "d4_snap"
 
 
+def _as_cwd(project_root: Optional[str]) -> Optional[str]:
+    """Return a subprocess cwd string, or None to keep the process cwd."""
+    if project_root is None:
+        return None
+    text = str(project_root).strip()
+    return text or None
+
+
 def run_cmd(
     cmd: List[str],
     check: bool = True,
     capture_output: bool = False,
     quiet: bool = False,
     binary: bool = False,
+    cwd: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
     """Execute a command.
 
@@ -70,6 +77,7 @@ def run_cmd(
         capture_output: Whether to capture standard output and standard error.
         quiet: Whether to suppress command and failure messages.
         binary: Whether to preserve output as bytes.
+        cwd: Optional working directory. Defaults to the process cwd.
 
     Returns:
         Completed command result.
@@ -83,7 +91,14 @@ def run_cmd(
 
     result = None
     try:
-        result = subprocess.run(cmd, text=not binary, capture_output=capture_output)
+        run_kwargs: Dict[str, Any] = {
+            "text": not binary,
+            "capture_output": capture_output,
+        }
+        resolved_cwd = _as_cwd(cwd)
+        if resolved_cwd is not None:
+            run_kwargs["cwd"] = resolved_cwd
+        result = subprocess.run(cmd, **run_kwargs)
         if check and result.returncode != 0:
             if not quiet:
                 print(f"Command failed: {' '.join(cmd)}", file=sys.stderr)
@@ -105,26 +120,40 @@ def run_cmd(
         raise
 
 
-def get_current_branch() -> str:
-    """Get the current git branch name"""
+def get_current_branch(project_root: Optional[str] = None) -> str:
+    """Get the current git branch name.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     res = run_cmd(
         ["git", "branch", "--show-current"],
         capture_output=True,
         check=False,
         quiet=True,
+        cwd=project_root,
     )
     return res.stdout.strip()
 
 
-def get_repo_root() -> str:
-    """Get the root directory of the current git repository"""
+def get_repo_root(project_root: Optional[str] = None) -> str:
+    """Get the root directory of the current git repository.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     res = run_cmd(
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
         check=False,
         quiet=True,
+        cwd=project_root,
     )
-    return res.stdout.strip() if res.returncode == 0 else os.getcwd()
+    if res.returncode == 0 and res.stdout.strip():
+        return res.stdout.strip()
+    if project_root:
+        return str(Path(project_root).resolve())
+    return os.getcwd()
 
 
 def safe_extract_tar(tar: tarfile.TarFile, path: str) -> None:
@@ -188,22 +217,34 @@ def atomic_write_file(file_path: str, content: Any) -> None:
         raise
 
 
-def get_shadow_repo_path() -> Tuple[str, str]:
-    """Get the shadow repository path and work tree path"""
-    repo_root = get_repo_root()
+def get_shadow_repo_path(project_root: Optional[str] = None) -> Tuple[str, str]:
+    """Get the shadow repository path and work tree path.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    repo_root = get_repo_root(project_root)
     repo_hash = hashlib.md5(repo_root.encode()).hexdigest()[:12]
     repo_name = os.path.basename(repo_root)
     shadow_path = CHECKPOINT_DIR / f"{repo_name}-{repo_hash}"
     return str(shadow_path), repo_root
 
 
-def init_shadow_repo() -> str:
-    """Initialize the shadow repository if it doesn't exist"""
-    shadow_path, _ = get_shadow_repo_path()
+def init_shadow_repo(project_root: Optional[str] = None) -> str:
+    """Initialize the shadow repository if it doesn't exist.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    shadow_path, work_tree = get_shadow_repo_path(project_root)
     if not os.path.exists(shadow_path):
         os.makedirs(shadow_path, exist_ok=True)
         run_cmd(["git", "init", "--bare", shadow_path], quiet=True)
-        run_shadow_cmd(["config", "notes.rewriteRef", "refs/notes/commits"], quiet=True)
+        run_shadow_cmd(
+            ["config", "notes.rewriteRef", "refs/notes/commits"],
+            quiet=True,
+            project_root=work_tree,
+        )
     return shadow_path
 
 
@@ -213,24 +254,46 @@ def run_shadow_cmd(
     check: bool = True,
     quiet: bool = False,
     binary: bool = False,
+    project_root: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
-    """Execute a git command in the shadow repository"""
-    shadow_path, work_tree = get_shadow_repo_path()
+    """Execute a git command in the shadow repository.
+
+    Args:
+        args: Git arguments after ``--git-dir`` / ``--work-tree``.
+        capture_output: Whether to capture standard output and standard error.
+        check: Whether to raise when the command exits with a nonzero status.
+        quiet: Whether to suppress command and failure messages.
+        binary: Whether to preserve output as bytes.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    shadow_path, work_tree = get_shadow_repo_path(project_root)
     cmd = ["git", f"--git-dir={shadow_path}", f"--work-tree={work_tree}"] + args
-    return run_cmd(cmd, capture_output=capture_output, check=check, quiet=quiet, binary=binary)
+    return run_cmd(
+        cmd,
+        capture_output=capture_output,
+        check=check,
+        quiet=quiet,
+        binary=binary,
+        cwd=work_tree,
+    )
 
 
-def stage_worktree_for_snapshot() -> None:
-    """Stage working-tree changes for a snapshot, respecting .gitignore."""
+def stage_worktree_for_snapshot(project_root: Optional[str] = None) -> None:
+    """Stage working-tree changes for a snapshot, respecting .gitignore.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     from .git_paths import gitignored_rel_paths
 
-    _, work_tree = get_shadow_repo_path()
-    project_root = Path(work_tree).resolve()
+    _, work_tree = get_shadow_repo_path(project_root)
+    resolved_root = Path(work_tree).resolve()
 
     run_shadow_cmd(
         ["add", "-A", "--ignore-errors", "--", "."],
         quiet=True,
         check=False,
+        project_root=work_tree,
     )
 
     to_unstage: list[str] = []
@@ -240,6 +303,7 @@ def stage_worktree_for_snapshot() -> None:
         capture_output=True,
         check=False,
         quiet=True,
+        project_root=work_tree,
     )
     if ignored_tracked.returncode == 0 and ignored_tracked.stdout.strip():
         to_unstage.extend(normalize_rel_path(line) for line in ignored_tracked.stdout.splitlines() if line.strip())
@@ -249,10 +313,11 @@ def stage_worktree_for_snapshot() -> None:
         capture_output=True,
         check=False,
         quiet=True,
+        project_root=work_tree,
     )
     if indexed.returncode == 0 and indexed.stdout.strip():
         indexed_paths = [normalize_rel_path(line) for line in indexed.stdout.splitlines() if line.strip()]
-        ignored_indexed = gitignored_rel_paths(project_root, indexed_paths)
+        ignored_indexed = gitignored_rel_paths(resolved_root, indexed_paths)
         to_unstage.extend(p for p in indexed_paths if p in ignored_indexed)
 
     unique = sorted(set(to_unstage))
@@ -263,6 +328,7 @@ def stage_worktree_for_snapshot() -> None:
                 ["reset", "--", *unique[start : start + chunk_size]],
                 quiet=True,
                 check=False,
+                project_root=work_tree,
             )
 
 
@@ -271,40 +337,98 @@ def normalize_rel_path(rel_path: str) -> str:
     return rel_path.replace("\\", "/").strip("/")
 
 
-def get_snapshot_metadata(commit_hash: str) -> Dict[str, Any]:
-    """Get metadata for a snapshot"""
-    res = run_shadow_cmd(["notes", "show", commit_hash], check=False, capture_output=True, quiet=True)
+def get_snapshot_metadata(commit_hash: str, project_root: Optional[str] = None) -> Dict[str, Any]:
+    """Get metadata for a snapshot.
+
+    Args:
+        commit_hash: Shadow snapshot commit.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    res = run_shadow_cmd(
+        ["notes", "show", commit_hash],
+        check=False,
+        capture_output=True,
+        quiet=True,
+        project_root=project_root,
+    )
     if res.returncode == 0 and res.stdout.strip():
         try:
             return json.loads(res.stdout.strip())
         except json.JSONDecodeError:
             pass
-    return {"favorite": False, "notes": "", "renamed": None, "deleted": False}
+    return {
+        "favorite": False,
+        "notes": "",
+        "renamed": None,
+        "deleted": False,
+        "pinned": False,
+    }
 
 
-def set_snapshot_metadata(commit_hash: str, metadata: Dict[str, Any]) -> None:
-    """Set metadata for a snapshot"""
+def set_snapshot_metadata(
+    commit_hash: str,
+    metadata: Dict[str, Any],
+    project_root: Optional[str] = None,
+) -> None:
+    """Set metadata for a snapshot.
+
+    Args:
+        commit_hash: Shadow snapshot commit.
+        metadata: JSON-serializable metadata mapping.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     meta_str = json.dumps(metadata)
-    run_shadow_cmd(["notes", "add", "-f", "-m", meta_str, commit_hash], quiet=True)
+    run_shadow_cmd(
+        ["notes", "add", "-f", "-m", meta_str, commit_hash],
+        quiet=True,
+        project_root=project_root,
+    )
 
 
-def create_tag(tag_name: str, commit_hash: str) -> None:
-    """Create a git tag"""
-    run_shadow_cmd(["tag", tag_name, commit_hash], check=False, quiet=True)
+def create_tag(tag_name: str, commit_hash: str, project_root: Optional[str] = None) -> None:
+    """Create a git tag.
+
+    Args:
+        tag_name: Tag name in the shadow repository.
+        commit_hash: Shadow snapshot commit.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    run_shadow_cmd(
+        ["tag", tag_name, commit_hash],
+        check=False,
+        quiet=True,
+        project_root=project_root,
+    )
 
 
-def delete_tag(tag_name: str) -> None:
-    """Delete a git tag"""
-    run_shadow_cmd(["tag", "-d", tag_name], check=False, quiet=True)
+def delete_tag(tag_name: str, project_root: Optional[str] = None) -> None:
+    """Delete a git tag.
+
+    Args:
+        tag_name: Tag name in the shadow repository.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
+    run_shadow_cmd(
+        ["tag", "-d", tag_name],
+        check=False,
+        quiet=True,
+        project_root=project_root,
+    )
 
 
-def get_commit_files(commit_hash: str) -> List[str]:
-    """Get list of files in a commit"""
+def get_commit_files(commit_hash: str, project_root: Optional[str] = None) -> List[str]:
+    """Get list of files in a commit.
+
+    Args:
+        commit_hash: Shadow snapshot commit.
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     ls_result = run_shadow_cmd(
         ["ls-tree", "-r", "--name-only", commit_hash],
         capture_output=True,
         check=False,
         quiet=True,
+        project_root=project_root,
     )
     if ls_result.returncode == 0:
         return ls_result.stdout.strip().split("\n")
@@ -395,14 +519,19 @@ def show_diff(commit_hash: str, path: Optional[str] = None) -> None:
         run_shadow_cmd(["diff", commit_hash], check=False, quiet=False)
 
 
-def get_shadow_current_branch() -> Optional[str]:
-    """Get the current branch from the shadow repository"""
+def get_shadow_current_branch(project_root: Optional[str] = None) -> Optional[str]:
+    """Get the current branch from the shadow repository.
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     try:
         result = run_shadow_cmd(
             ["rev-parse", "--abbrev-ref", "HEAD"],
             capture_output=True,
             quiet=True,
             check=False,
+            project_root=project_root,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -411,11 +540,15 @@ def get_shadow_current_branch() -> Optional[str]:
         return None
 
 
-def cleanup_old_snapshots() -> None:
-    """Cleanup snapshots older than 30 days (except favorites)"""
+def cleanup_old_snapshots(project_root: Optional[str] = None) -> None:
+    """Cleanup snapshots older than 30 days (except favorites).
+
+    Args:
+        project_root: Optional repository path. Defaults to the process cwd.
+    """
     # Get current branch from shadow repository instead of main repo
     try:
-        current_branch = get_shadow_current_branch()
+        current_branch = get_shadow_current_branch(project_root)
         if not current_branch:
             current_branch = "master"  # fallback
     except (OSError, subprocess.SubprocessError):
@@ -423,23 +556,28 @@ def cleanup_old_snapshots() -> None:
 
     ref_name = f"refs/heads/{current_branch}"
     try:
-        run_shadow_cmd(["reflog", "expire", "--expire=30.days", ref_name], quiet=True)
+        run_shadow_cmd(
+            ["reflog", "expire", "--expire=30.days", ref_name],
+            quiet=True,
+            project_root=project_root,
+        )
     except subprocess.CalledProcessError:
         # Reflog might not exist, which is fine for new repositories
         pass
 
     try:
-        run_shadow_cmd(["gc", "--prune=30.days"], quiet=True)
+        run_shadow_cmd(["gc", "--prune=30.days"], quiet=True, project_root=project_root)
     except subprocess.CalledProcessError:
         # GC might fail if there's nothing to clean up
         pass
 
 
-def cleanup_very_old_snapshots(days: int = 90) -> None:
+def cleanup_very_old_snapshots(days: int = 90, project_root: Optional[str] = None) -> None:
     """Clean up snapshots older than the specified number of days.
 
     Args:
         days: Positive retention period in days. Defaults to 90.
+        project_root: Optional repository path. Defaults to the process cwd.
 
     Raises:
         ValueError: If days is not a positive integer.
@@ -450,7 +588,7 @@ def cleanup_very_old_snapshots(days: int = 90) -> None:
 
     # Get current branch from shadow repository instead of main repo
     try:
-        current_branch = get_shadow_current_branch()
+        current_branch = get_shadow_current_branch(project_root)
         if not current_branch:
             current_branch = "master"  # fallback
     except (OSError, subprocess.SubprocessError):
@@ -458,13 +596,21 @@ def cleanup_very_old_snapshots(days: int = 90) -> None:
 
     ref_name = f"refs/heads/{current_branch}"
     try:
-        run_shadow_cmd(["reflog", "expire", f"--expire={days}.days", ref_name], quiet=True)
+        run_shadow_cmd(
+            ["reflog", "expire", f"--expire={days}.days", ref_name],
+            quiet=True,
+            project_root=project_root,
+        )
     except subprocess.CalledProcessError:
         # Reflog might not exist, which is fine for new repositories
         pass
 
     try:
-        run_shadow_cmd(["gc", f"--prune={days}.days"], quiet=True)
+        run_shadow_cmd(
+            ["gc", f"--prune={days}.days"],
+            quiet=True,
+            project_root=project_root,
+        )
     except subprocess.CalledProcessError:
         # GC might fail if there's nothing to clean up
         pass

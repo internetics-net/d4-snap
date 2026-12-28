@@ -1,5 +1,4 @@
-"""
-Tests for path_safety.py and tar/file restore guards.
+"""Tests for path_safety.py and tar/file restore guards.
 
 TestPathSafety Class Methods:
     - test_is_safe_relative_path_accepts_normal() -> None

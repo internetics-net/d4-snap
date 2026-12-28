@@ -1,5 +1,4 @@
-"""
-Command-line interface orchestration module
+"""Command-line interface orchestration module
 
 Module-Level Functions:
     - cleanup_shadow_repo() -> None
