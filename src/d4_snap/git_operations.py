@@ -380,6 +380,7 @@ def set_snapshot_metadata(
     meta_str = json.dumps(metadata)
     run_shadow_cmd(
         ["notes", "add", "-f", "-m", meta_str, commit_hash],
+        capture_output=True,
         quiet=True,
         project_root=project_root,
     )
@@ -396,6 +397,7 @@ def create_tag(tag_name: str, commit_hash: str, project_root: Optional[str] = No
     run_shadow_cmd(
         ["tag", tag_name, commit_hash],
         check=False,
+        capture_output=True,
         quiet=True,
         project_root=project_root,
     )
@@ -411,6 +413,7 @@ def delete_tag(tag_name: str, project_root: Optional[str] = None) -> None:
     run_shadow_cmd(
         ["tag", "-d", tag_name],
         check=False,
+        capture_output=True,
         quiet=True,
         project_root=project_root,
     )

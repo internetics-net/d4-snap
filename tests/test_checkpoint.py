@@ -160,3 +160,18 @@ def test_pinned_checkpoint_survives_cleanup(git_repo: Path):
     assert tagged.returncode == 0
     restore_checkpoint(git_repo, snap["hash"])
     assert os.path.isdir(shadow_path)
+
+
+def test_repin_unchanged_checkpoint_is_silent(git_repo: Path, capsys):
+    """Re-pinning an unchanged tree must not leak git notes/tag stderr."""
+    first = checkpoint(git_repo, pin=True, label="workflow")
+    capsys.readouterr()
+    second = checkpoint(git_repo, pin=True, label="workflow")
+    captured = capsys.readouterr()
+    combined = f"{captured.out}\n{captured.err}"
+    assert second["hash"] == first["hash"]
+    assert second["created"] is False
+    assert second["pinned"] is True
+    assert "already exists" not in combined
+    assert "Overwriting existing notes" not in combined
+    assert "fatal:" not in combined.lower()

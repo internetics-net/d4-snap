@@ -257,7 +257,8 @@ def checkpoint(
 
     pinned = _is_pinned(root, commit_hash)
     if pin:
-        pin_checkpoint(root, commit_hash)
+        if not pinned:
+            pin_checkpoint(root, commit_hash)
         pinned = True
     return {"hash": commit_hash, "created": created, "pinned": pinned}
 
@@ -272,10 +273,22 @@ def pin_checkpoint(project_root: PathLike, commit_hash: str) -> None:
     root = _root_str(project_root)
     git_ops.init_shadow_repo(root)
     resolved = _resolve_commit(root, commit_hash)
+    tag_name = _pin_tag(resolved)
+    tagged = git_ops.run_shadow_cmd(
+        ["rev-parse", "--verify", f"refs/tags/{tag_name}"],
+        capture_output=True,
+        check=False,
+        quiet=True,
+        project_root=root,
+    )
     meta = git_ops.get_snapshot_metadata(resolved, project_root=root)
+    already_pinned = bool(meta.get("pinned")) and tagged.returncode == 0
+    if already_pinned:
+        return
     meta["pinned"] = True
     git_ops.set_snapshot_metadata(resolved, meta, project_root=root)
-    git_ops.create_tag(_pin_tag(resolved), resolved, project_root=root)
+    if tagged.returncode != 0:
+        git_ops.create_tag(tag_name, resolved, project_root=root)
 
 
 def unpin_checkpoint(project_root: PathLike, commit_hash: str) -> None:
